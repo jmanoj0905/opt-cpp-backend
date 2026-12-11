@@ -17,6 +17,14 @@ import sys
 from step_limits import VGTRACE_BYTE_BUDGET, VALGRIND_WALL_SECONDS
 
 VALGRIND_MSG_RE = re.compile(r'==\d+== (.*)$')
+
+# Text-mode pipes. The guest's own stderr reaches us through Valgrind's stderr
+# pipe, so a program printing a non-UTF-8 byte would make a strict Python 3
+# decode raise and lose the whole trace; replace undecodable bytes instead.
+# (Python 2's Popen has no `errors`, and never decoded anyway.)
+TEXT_PIPES = dict(universal_newlines=True)
+if sys.version_info[0] >= 3:
+    TEXT_PIPES['errors'] = 'replace'
 end_of_trace_error_msg = None
 
 DN = os.path.dirname(sys.argv[0])
@@ -59,7 +67,7 @@ with open(F_PATH, 'w') as f:
 # compile it!
 # -gdwarf-2: the OPT DWARF reader in the patched Valgrind is only proven on v2.
 p = Popen([CC, DIALECT, '-ggdb', '-gdwarf-2', '-O0', '-fno-omit-frame-pointer', '-o', EXE_PATH, F_PATH],
-          stdout=PIPE, stderr=PIPE, universal_newlines=True)
+          stdout=PIPE, stderr=PIPE, **TEXT_PIPES)
 (gcc_stdout, gcc_stderr) = p.communicate()
 gcc_retcode = p.returncode
 
@@ -78,8 +86,7 @@ if gcc_retcode == 0:
                         '--source-filename=' + FN,
                         '--trace-filename=' + VGTRACE_PATH,
                         EXE_PATH],
-                       stdout=PIPE, stderr=PIPE, stdin=PIPE,
-                       universal_newlines=True)
+                       stdout=PIPE, stderr=PIPE, stdin=PIPE, **TEXT_PIPES)
 
     valgrind_p.stdin.write(USER_INPUT)
     valgrind_p.stdin.close()
@@ -154,8 +161,7 @@ if gcc_retcode == 0:
         args.append('--trace-truncated')
     args.append(F_PATH)
 
-    postprocess_p = Popen(args, stdout=PIPE, stderr=PIPE,
-                          universal_newlines=True)
+    postprocess_p = Popen(args, stdout=PIPE, stderr=PIPE, **TEXT_PIPES)
     (postprocess_stdout, postprocess_stderr) = postprocess_p.communicate()
     postprocess_retcode = postprocess_p.returncode
     print('=== postprocess stderr ===', file=sys.stderr)
