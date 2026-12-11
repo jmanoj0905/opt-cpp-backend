@@ -35,6 +35,5 @@
 .deps
 .dirstamp
 
-valgrind-3.11.0/
 *.trace
 *.vgtrace

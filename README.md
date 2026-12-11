@@ -18,7 +18,11 @@ The code of this repository is built using Docker stored in docker hub: [unjudge
 - C
 - (basic Linux C compiler toolchain)
 - binutils-dev
-- This code is based on a hacked version of Valgrind 3.11.0, downloaded from: <http://www.valgrind.org/downloads/valgrind-3.11.0.tar.bz2>
+- The hacked Valgrind this was built on (a vendored Valgrind 3.11.0 tree) has been removed. In cpp-tutor the tracer is stock
+  Valgrind 3.28.0 plus the ordered patch series in `tracer/patches/` of the parent repository (0001 is this repo's former
+  Valgrind diff, ported), built by `tracer/Dockerfile` there. This repo keeps the driver scripts (`run_cpp_backend.py`,
+  `vg_to_opt_trace.py`, `step_limits.py`) and their tests; the upstream `Makefile`/`Dockerfile`/`auto-everything.sh`
+  that built the vendored tree went with it.
 
 ## Documentation
 

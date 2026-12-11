@@ -2,8 +2,8 @@
 # stdout for piping to a web app, properly handling errors and stuff
 
 # Created: 2016-05-09
-# Python 2/3 compatible: the 14.04 image runs it under python2, the 24.04
-# image under python3.
+# Runs under python3 in the cpp-tutor tracer image (Ubuntu 24.04); kept
+# Python 2 compatible, which costs nothing.
 
 from __future__ import print_function
 
@@ -36,11 +36,11 @@ if len(sys.argv) > 3:
 
 if LANG == 'c':
     CC = 'gcc'
-    DIALECT = '-std=' + os.environ.get('CPP_TUTOR_C_STD', 'c11')
+    DIALECT = '-std=' + os.environ.get('CPP_TUTOR_C_STD', 'c17')
     FN = 'usercode.c'
 else:
     CC = 'g++'
-    DIALECT = '-std=' + os.environ.get('CPP_TUTOR_CXX_STD', 'c++11')
+    DIALECT = '-std=' + os.environ.get('CPP_TUTOR_CXX_STD', 'c++17')
     FN = 'usercode.cpp'
 
 F_PATH = os.path.join(DN, FN)
@@ -69,10 +69,8 @@ if gcc_retcode == 0:
     print('===', file=sys.stderr)
 
     # run it with Valgrind
-    # 24.04 image: <DN>/valgrind; 14.04 image: <DN>/valgrind-3.11.0
+    # stock Valgrind + cpp-tutor's tracer/patches, built by tracer/Dockerfile
     VALGRIND_EXE = os.path.join(DN, 'valgrind/inst/bin/valgrind')
-    if not os.path.exists(VALGRIND_EXE):
-        VALGRIND_EXE = os.path.join(DN, 'valgrind-3.11.0/inst/bin/valgrind')
     # tricky! --source-filename takes a basename only, not a full pathname:
     valgrind_p = Popen(['stdbuf', '-o0', # VERY IMPORTANT to disable stdout buffering so that stdout is traced properly
                         VALGRIND_EXE,

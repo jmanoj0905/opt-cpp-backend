@@ -1,0 +1,9 @@
+{"ts":"2026-06-25T17:44:32.152Z","cmd":"goto","args":"http://localhost:5173","origin":"http://localhost:5173/","durationMs":223,"status":"ok","hasCookies":false,"mode":"launched"}
+{"ts":"2026-06-25T17:44:34.340Z","cmd":"click","args":"button.run","origin":"http://localhost:5173/","durationMs":2121,"status":"ok","hasCookies":false,"mode":"launched"}
+{"ts":"2026-06-25T17:44:34.397Z","cmd":"wait","args":".stack","origin":"http://localhost:5173/","durationMs":15,"status":"ok","hasCookies":false,"mode":"launched"}
+{"ts":"2026-06-25T17:44:34.887Z","cmd":"click","args":"button:nth-of-type(4)","origin":"http://localhost:5173/","durationMs":453,"status":"ok","hasCookies":false,"mode":"launched"}
+{"ts":"2026-06-25T17:44:34.951Z","cmd":"js","args":"document.querySelector('.counter')?.textContent","origin":"http://localhost:5173/","durationMs":2,"status":"ok","hasCookies":false,"mode":"launched"}
+{"ts":"2026-06-25T17:44:34.989Z","cmd":"js","args":"document.querySelector('.line.active .src')?.textContent?.trim()","origin":"http://localhost:5173/","durationMs":0,"status":"ok","hasCookies":false,"mode":"launched"}
+{"ts":"2026-06-25T17:44:35.024Z","cmd":"js","args":"JSON.stringify(document.querySelector('.stdout')?.textContent)","origin":"http://localhost:5173/","durationMs":0,"status":"ok","hasCookies":false,"mode":"launched"}
+{"ts":"2026-06-25T17:44:35.090Z","cmd":"click","args":"button:nth-of-type(2)","origin":"http://localhost:5173/","durationMs":32,"status":"ok","hasCookies":false,"mode":"launched"}
+{"ts":"2026-06-25T17:44:35.129Z","cmd":"js","args":"document.querySelector('.counter')?.textContent + ' | vars=' + [...document.querySelectorAll('.var-name')].map(e=>e.textContent).join(',') + ' | vals=' + JSON.stringify([...document.querySelectorAll('…","origin":"http://localhost:5173/","durationMs":1,"status":"ok","hasCookies":false,"mode":"launched"}
