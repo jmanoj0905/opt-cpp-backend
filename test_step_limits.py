@@ -5,7 +5,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from step_limits import apply_step_limits, drop_entry_duplicates, fix_call_frames, fingerprint
+from step_limits import apply_step_limits, drop_entry_duplicates, fix_call_frames, fix_precall_lines, fingerprint
 
 
 def pt(line, locals_=None, glob=None, heap=None, stdout="", event="step_line"):
@@ -296,6 +296,34 @@ def test_call_left_alone_when_the_next_point_is_at_another_depth():
     mirror = frame("main", "AD0_1", {})
     pts = [stackpt(2, "call", [caller, mirror]), stackpt(3, "step_line", [caller])]
     assert fix_call_frames(pts)[0]["stack_to_render"][-1] is mirror
+
+
+# --- fix_precall_lines: amd64 reports the call site at the callee's line ----
+# On amd64 the step that makes a call carries the CALLEE's opening line as its
+# point line, while the caller's own frame (correctly) records the call site.
+
+def linept(line, event, frame_lines):
+    p = stackpt(line, event, [frame("f%d" % i, "F%d_%d" % (i, i), {}) for i in range(len(frame_lines))])
+    for f, l in zip(p["stack_to_render"], frame_lines):
+        f["line"] = l
+    return p
+
+
+def test_precall_step_takes_the_callers_line():
+    pts = [linept(5, "step_line", [5]), linept(1, "step_line", [6]),
+           linept(1, "call", [6, 1]), linept(2, "step_line", [6, 2])]
+    assert [p["line"] for p in fix_precall_lines(pts)] == [5, 6, 1, 2]
+
+
+def test_step_line_without_a_following_call_is_left_alone():
+    # a point line that disagrees with its frame elsewhere (return glitches)
+    pts = [linept(4, "step_line", [6, 2]), linept(5, "step_line", [6, 5])]
+    assert [p["line"] for p in fix_precall_lines(pts)] == [4, 5]
+
+
+def test_arm64_shape_is_unchanged():
+    pts = [linept(6, "step_line", [6]), linept(1, "call", [6, 2])]
+    assert [p["line"] for p in fix_precall_lines(pts)] == [6, 1]
 
 
 if __name__ == "__main__":

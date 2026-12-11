@@ -40,7 +40,7 @@ import pprint
 import re
 import sys
 from optparse import OptionParser
-from step_limits import apply_step_limits, drop_entry_duplicates, fix_call_frames, VGTRACE_BYTE_BUDGET, SPIN_RUN, fingerprint
+from step_limits import apply_step_limits, drop_entry_duplicates, fix_call_frames, fix_precall_lines, VGTRACE_BYTE_BUDGET, SPIN_RUN, fingerprint
 
 pp = pprint.PrettyPrinter(indent=2)
 
@@ -658,6 +658,7 @@ void *x = foo(); // <-- there is an extraneous step here AFTER foo returns but
     # before the spin detector, so it sees the deduplicated trace
     final_execution_points = drop_entry_duplicates(final_execution_points)
     final_execution_points = fix_call_frames(final_execution_points)
+    final_execution_points = fix_precall_lines(final_execution_points)
     final_execution_points = apply_step_limits(
         final_execution_points, max_steps_exceeded, spin_at_cap=spin_at_cap)
 

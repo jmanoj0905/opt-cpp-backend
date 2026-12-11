@@ -250,3 +250,29 @@ def fix_call_frames(points):
         fixed['stack_to_render'] = list(stack[:-1]) + [callee]
         out[i] = fixed
     return out
+
+
+def fix_precall_lines(points):
+    """Give amd64's call-site step the caller's line.
+
+    On amd64 the step that executes a call reports the CALLEE's opening line
+    as its point line while the stack still holds only the caller, whose own
+    frame records the real call site -- so the calling line is never
+    highlighted. A step_line immediately followed by a `call` on that same
+    line takes its top frame's line when the two disagree. (On arm64 that
+    step already carries the call-site line, and the GCC 13 duplicate is
+    dropped by drop_entry_duplicates first.)"""
+    out = list(points)
+    for i, p in enumerate(points):
+        nxt = points[i + 1] if i + 1 < len(points) else None
+        if p.get('event') != 'step_line' or nxt is None or nxt.get('event') != 'call':
+            continue
+        if nxt.get('line') != p.get('line'):
+            continue
+        stack = p.get('stack_to_render') or []
+        frame_line = stack[-1].get('line') if stack else None
+        if isinstance(frame_line, int) and frame_line > 0 and frame_line != p.get('line'):
+            fixed = dict(p)
+            fixed['line'] = frame_line
+            out[i] = fixed
+    return out
