@@ -221,3 +221,32 @@ def drop_entry_duplicates(points):
             continue
         out.append(p)
     return out
+
+
+def fix_call_frames(points):
+    """Replace GCC 13's mirrored frame at each `call` point with the callee.
+
+    At a `call` event the pushed frame is reported as a copy of the CALLER --
+    its func_name, its stack address, its locals (a caller's loop counter
+    included) -- and only becomes the callee on the next point. Every
+    consumer (stack panel, call tree, labels) would otherwise see a bogus
+    second caller frame for one step. When the next point has the same stack
+    depth, its top frame is the callee: copy it in, minus __return__ (a
+    callee that returns on its first step must not show its return value at
+    the call)."""
+    out = list(points)
+    for i, p in enumerate(points):
+        if p.get('event') != 'call' or i + 1 >= len(points):
+            continue
+        stack = p.get('stack_to_render') or []
+        nxt = points[i + 1].get('stack_to_render') or []
+        if not stack or len(nxt) != len(stack):
+            continue
+        callee = json.loads(json.dumps(nxt[-1]))
+        callee.get('encoded_locals', {}).pop('__return__', None)
+        callee['ordered_varnames'] = [n for n in callee.get('ordered_varnames', [])
+                                      if n != '__return__']
+        fixed = dict(p)
+        fixed['stack_to_render'] = list(stack[:-1]) + [callee]
+        out[i] = fixed
+    return out

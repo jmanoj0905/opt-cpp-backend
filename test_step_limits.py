@@ -5,7 +5,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from step_limits import apply_step_limits, drop_entry_duplicates, fingerprint
+from step_limits import apply_step_limits, drop_entry_duplicates, fix_call_frames, fingerprint
 
 
 def pt(line, locals_=None, glob=None, heap=None, stdout="", event="step_line"):
@@ -237,6 +237,65 @@ def test_caller_already_on_callee_line_kept():
     # the caller sat on line 1 before the call (one-liner main): not spurious
     pts = [fpt(1, "main"), fpt(1, "main"), fpt(1, "g1", "call")]
     assert len(drop_entry_duplicates(pts)) == 3
+
+
+# --- fix_call_frames: GCC 13's call point mirrors the caller ----------------
+# At a `call` event the pushed frame is reported as a copy of the CALLER (its
+# func_name, its stack address, its locals) until the next point.
+
+def frame(func, fid, locals_):
+    return {"func_name": func, "frame_id": fid, "unique_hash": func + "_" + fid,
+            "ordered_varnames": list(locals_), "encoded_locals": dict(locals_)}
+
+
+def stackpt(line, event, frames):
+    return {"line": line, "event": event, "stdout": "", "globals": {}, "heap": {},
+            "stack_to_render": frames}
+
+
+def test_call_frame_takes_the_callee_from_the_next_point():
+    main = frame("main", "AD0_0", {})
+    caller = frame("isEven(int)", "AB0_1", {"n": 3})
+    mirror = frame("isEven(int)", "AB0_2", {"n": "<UNINITIALIZED>"})
+    callee = frame("isOdd(int)", "A90_2", {"n": 2})
+    pts = [stackpt(4, "step_line", [main, caller]),
+           stackpt(6, "call", [main, caller, mirror]),
+           stackpt(7, "step_line", [main, caller, callee])]
+    out = fix_call_frames(pts)
+    top = out[1]["stack_to_render"][-1]
+    assert top["func_name"] == "isOdd(int)"
+    assert top["unique_hash"] == "isOdd(int)_A90_2"
+    assert top["ordered_varnames"] == ["n"]
+    assert out[1]["stack_to_render"][:2] == [main, caller]
+    # the next point's frame is copied, not shared
+    assert top is not out[2]["stack_to_render"][-1]
+
+
+def test_callers_loop_local_does_not_reach_the_call_frame():
+    caller = frame("place(int)", "AA0_1", {"c": 0, "r": 0})
+    mirror = frame("place(int)", "AA0_2", {"c": "<UNINITIALIZED>", "r": "<UNINITIALIZED>"})
+    callee = frame("place(int)", "A70_2", {"r": 1})
+    out = fix_call_frames([stackpt(10, "call", [caller, mirror]),
+                           stackpt(11, "step_line", [caller, callee])])
+    assert out[0]["stack_to_render"][-1]["ordered_varnames"] == ["r"]
+
+
+def test_return_value_is_not_copied_back_into_the_call_frame():
+    caller = frame("main", "AD0_0", {})
+    mirror = frame("main", "AD0_1", {})
+    callee = frame("f(int)", "A90_1", {"n": 1, "__return__": 2})
+    out = fix_call_frames([stackpt(2, "call", [caller, mirror]),
+                           stackpt(2, "return", [caller, callee])])
+    top = out[0]["stack_to_render"][-1]
+    assert "__return__" not in top["encoded_locals"]
+    assert "__return__" not in top["ordered_varnames"]
+
+
+def test_call_left_alone_when_the_next_point_is_at_another_depth():
+    caller = frame("main", "AD0_0", {})
+    mirror = frame("main", "AD0_1", {})
+    pts = [stackpt(2, "call", [caller, mirror]), stackpt(3, "step_line", [caller])]
+    assert fix_call_frames(pts)[0]["stack_to_render"][-1] is mirror
 
 
 if __name__ == "__main__":

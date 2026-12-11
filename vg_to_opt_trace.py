@@ -40,7 +40,7 @@ import pprint
 import re
 import sys
 from optparse import OptionParser
-from step_limits import apply_step_limits, drop_entry_duplicates, VGTRACE_BYTE_BUDGET, SPIN_RUN, fingerprint
+from step_limits import apply_step_limits, drop_entry_duplicates, fix_call_frames, VGTRACE_BYTE_BUDGET, SPIN_RUN, fingerprint
 
 pp = pprint.PrettyPrinter(indent=2)
 
@@ -214,6 +214,10 @@ def process_json_obj(obj, err_str, stdout_str):
 
         stack_obj['func_name'] = e['func_name']
         stack_obj['ordered_varnames'] = dedupe(e['ordered_varnames'])
+        # cpp-tutor: formal parameters (0008-param-names.patch); absent on
+        # older tracer images, so consumers must treat it as optional.
+        if 'param_names' in e:
+            stack_obj['param_names'] = dedupe(e['param_names'])
         stack_obj['is_highlighted'] = e is top_stack_entry
 
         # FP alone is not a unique frame ID: g++-compiled member functions
@@ -653,6 +657,7 @@ void *x = foo(); // <-- there is an extraneous step here AFTER foo returns but
     # accordingly. Replaces the old fixed 150-step truncation.
     # before the spin detector, so it sees the deduplicated trace
     final_execution_points = drop_entry_duplicates(final_execution_points)
+    final_execution_points = fix_call_frames(final_execution_points)
     final_execution_points = apply_step_limits(
         final_execution_points, max_steps_exceeded, spin_at_cap=spin_at_cap)
 
