@@ -7,6 +7,7 @@
 
 from __future__ import print_function
 
+import io
 import json
 import os
 import time
@@ -54,9 +55,11 @@ else:
 F_PATH = os.path.join(DN, FN)
 VGTRACE_PATH = os.path.join(DN, 'usercode.vgtrace')
 EXE_PATH = os.path.join(DN, 'usercode.exe')
+VG_STDOUT_PATH = os.path.join(DN, 'usercode.vgstdout')
+VG_STDERR_PATH = os.path.join(DN, 'usercode.vgstderr')
 
 # get rid of stray files so that we don't accidentally use a stray one
-for f in (F_PATH, VGTRACE_PATH, EXE_PATH):
+for f in (F_PATH, VGTRACE_PATH, EXE_PATH, VG_STDOUT_PATH, VG_STDERR_PATH):
     if os.path.exists(f):
         os.remove(f)
 
@@ -79,42 +82,54 @@ if gcc_retcode == 0:
     # run it with Valgrind
     # stock Valgrind + cpp-tutor's tracer/patches, built by tracer/Dockerfile
     VALGRIND_EXE = os.path.join(DN, 'valgrind/inst/bin/valgrind')
-    # tricky! --source-filename takes a basename only, not a full pathname:
-    valgrind_p = Popen(['stdbuf', '-o0', # VERY IMPORTANT to disable stdout buffering so that stdout is traced properly
-                        VALGRIND_EXE,
-                        '--tool=memcheck',
-                        '--source-filename=' + FN,
-                        '--trace-filename=' + VGTRACE_PATH,
-                        EXE_PATH],
-                       stdout=PIPE, stderr=PIPE, stdin=PIPE, **TEXT_PIPES)
+    # Valgrind's stdout/stderr go to FILES, not pipes: the watchdog below
+    # polls without reading, so a pipe deadlocks as soon as Valgrind writes
+    # more than its buffer (64 KB) -- e.g. Valgrind 3.28's own DWARF warnings
+    # on amd64, or a guest writing to stderr -- and every such trace stalled
+    # until the wall-clock watchdog killed it, truncated and mislabelled.
+    with open(VG_STDOUT_PATH, 'w') as vg_out, open(VG_STDERR_PATH, 'w') as vg_err:
+        # tricky! --source-filename takes a basename only, not a full pathname:
+        valgrind_p = Popen(['stdbuf', '-o0', # VERY IMPORTANT to disable stdout buffering so that stdout is traced properly
+                            VALGRIND_EXE,
+                            '--tool=memcheck',
+                            '--source-filename=' + FN,
+                            '--trace-filename=' + VGTRACE_PATH,
+                            EXE_PATH],
+                           stdout=vg_out, stderr=vg_err, stdin=PIPE, **TEXT_PIPES)
 
-    valgrind_p.stdin.write(USER_INPUT)
-    valgrind_p.stdin.close()
-    valgrind_p.stdin = None  # py2 communicate() would flush the closed pipe
+        valgrind_p.stdin.write(USER_INPUT)
+        valgrind_p.stdin.close()
+        valgrind_p.stdin = None  # py2 communicate() would flush the closed pipe
 
-    # cpp-tutor watchdog: MAX_STEPS in mc_translate.c bounds how many records
-    # valgrind writes, but not their SIZE or the wall clock between them. A
-    # program with a big live data structure dumps ~50KB per step and grows
-    # the vgtrace past what the postprocessor can chew inside the backend's
-    # request timeout (it OOMs the 256MB container). Kill valgrind once the
-    # trace outgrows its byte budget or the stage its wall budget; the
-    # partial vgtrace up to that point is still perfectly decodable and gets
-    # labeled as truncated (--trace-truncated below).
-    trace_truncated = False
-    watchdog_deadline = time.time() + VALGRIND_WALL_SECONDS
-    while valgrind_p.poll() is None:
-        too_big = (os.path.exists(VGTRACE_PATH) and
-                   os.path.getsize(VGTRACE_PATH) > VGTRACE_BYTE_BUDGET)
-        if too_big or time.time() > watchdog_deadline:
-            trace_truncated = True
-            try:
-                valgrind_p.kill()
-            except OSError:
-                pass  # exited between poll() and kill()
-            break
-        time.sleep(0.25)
+        # cpp-tutor watchdog: MAX_STEPS in mc_translate.c bounds how many records
+        # valgrind writes, but not their SIZE or the wall clock between them. A
+        # program with a big live data structure dumps ~50KB per step and grows
+        # the vgtrace past what the postprocessor can chew inside the backend's
+        # request timeout (it OOMs the 256MB container). Kill valgrind once the
+        # trace outgrows its byte budget or the stage its wall budget; the
+        # partial vgtrace up to that point is still perfectly decodable and gets
+        # labeled as truncated (--trace-truncated below).
+        trace_truncated = False
+        watchdog_deadline = time.time() + VALGRIND_WALL_SECONDS
+        while valgrind_p.poll() is None:
+            too_big = (os.path.exists(VGTRACE_PATH) and
+                       os.path.getsize(VGTRACE_PATH) > VGTRACE_BYTE_BUDGET)
+            if too_big or time.time() > watchdog_deadline:
+                trace_truncated = True
+                try:
+                    valgrind_p.kill()
+                except OSError:
+                    pass  # exited between poll() and kill()
+                break
+            time.sleep(0.25)
 
-    (valgrind_stdout, valgrind_stderr) = valgrind_p.communicate()
+        valgrind_p.wait()
+
+    def read_text(path):
+        with io.open(path, encoding='utf-8', errors='replace') as fh:
+            return fh.read()
+    valgrind_stdout = read_text(VG_STDOUT_PATH)
+    valgrind_stderr = read_text(VG_STDERR_PATH)
     valgrind_retcode = valgrind_p.returncode
 
     print('=== Valgrind stdout ===', file=sys.stderr)
