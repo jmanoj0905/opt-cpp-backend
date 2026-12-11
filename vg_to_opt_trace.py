@@ -32,6 +32,8 @@ gcc version 4.8.4 (Ubuntu 4.8.4-2ubuntu1~14.04)
 '''
 
 
+from __future__ import print_function
+
 import json
 import os
 import pprint
@@ -126,7 +128,7 @@ def process_record(lines):
         rec = rec.replace('"val":******', '"val":null')
         obj = json.loads(rec, object_pairs_hook=_dup_aware_pairs)
     except ValueError:
-        print >> sys.stderr, "Ugh, bad record!", rec
+        print("Ugh, bad record!", rec, file=sys.stderr)
         return False
 
     # normally exactly one STDOUT line per record; a record cut off mid-write
@@ -190,7 +192,7 @@ def process_json_obj(obj, err_str, stdout_str):
     ret['stdout'] = stdout_str
 
     if 'globals' in obj:
-        for g_var, g_val in obj['globals'].iteritems():
+        for g_var, g_val in obj['globals'].items():
             enc_globals[g_var] = encode_value(g_val, heap)
 
     for depth, e in enumerate(obj['stack']):
@@ -225,7 +227,7 @@ def process_json_obj(obj, err_str, stdout_str):
         # Shadowed names: keep the innermost block's variable (see
         # _dup_aware_pairs above), which is the one the source line refers to.
         shadowed = getattr(e['locals'], 'first_dups', {})
-        for local_var, local_val in e['locals'].iteritems():
+        for local_var, local_val in e['locals'].items():
             enc_locals[local_var] = encode_value(
                 shadowed.get(local_var, local_val), heap)
 
@@ -250,7 +252,7 @@ def encode_value(obj, heap):
         ret = ['C_STRUCT', obj['addr'], obj['type']]
 
         # sort struct members by address so that they look ORDERED
-        members = obj['val'].items()
+        members = list(obj['val'].items())
         members.sort(key=lambda e: e[1]['addr'])
         for k, v in members:
             entry = [k, encode_value(v, heap)] # TODO: is an infinite loop possible here?
@@ -629,7 +631,7 @@ void *x = foo(); // <-- there is an extraneous step here AFTER foo returns but
 
     for e in final_execution_points:
         if 'to_delete' in e:
-            print >> sys.stderr, 'to_delete:', json.dumps(e)
+            print('to_delete:', json.dumps(e), file=sys.stderr)
     final_execution_points = [e for e in final_execution_points if 'to_delete' not in e]
 
 
@@ -646,10 +648,10 @@ void *x = foo(); // <-- there is an extraneous step here AFTER foo returns but
     # use sort_keys to get some sensible ordering on object keys
     if options.js_varname:
         s = json.dumps(final_res, indent=2, sort_keys=True)
-        print 'var ' + options.js_varname + ' = ' + s + ';'
+        print('var ' + options.js_varname + ' = ' + s + ';')
     elif options.jsondump:
-        print json.dumps(final_res, sort_keys=True)
+        print(json.dumps(final_res, sort_keys=True))
     elif options.prettydump:
-        print json.dumps(final_res, indent=2, sort_keys=True)
+        print(json.dumps(final_res, indent=2, sort_keys=True))
     else:
         assert False

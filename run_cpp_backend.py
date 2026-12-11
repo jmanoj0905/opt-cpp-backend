@@ -2,6 +2,10 @@
 # stdout for piping to a web app, properly handling errors and stuff
 
 # Created: 2016-05-09
+# Python 2/3 compatible: the 14.04 image runs it under python2, the 24.04
+# image under python3.
+
+from __future__ import print_function
 
 import json
 import os
@@ -12,7 +16,7 @@ import sys
 
 from step_limits import VGTRACE_BYTE_BUDGET, VALGRIND_WALL_SECONDS
 
-VALGRIND_MSG_RE = re.compile('==\d+== (.*)$')
+VALGRIND_MSG_RE = re.compile(r'==\d+== (.*)$')
 end_of_trace_error_msg = None
 
 DN = os.path.dirname(sys.argv[0])
@@ -32,11 +36,11 @@ if len(sys.argv) > 3:
 
 if LANG == 'c':
     CC = 'gcc'
-    DIALECT = '-std=c11'
+    DIALECT = '-std=' + os.environ.get('CPP_TUTOR_C_STD', 'c11')
     FN = 'usercode.c'
 else:
     CC = 'g++'
-    DIALECT = '-std=c++11'
+    DIALECT = '-std=' + os.environ.get('CPP_TUTOR_CXX_STD', 'c++11')
     FN = 'usercode.cpp'
 
 F_PATH = os.path.join(DN, FN)
@@ -53,18 +57,22 @@ with open(F_PATH, 'w') as f:
     f.write(USER_PROGRAM)
 
 # compile it!
-p = Popen([CC, DIALECT, '-ggdb', '-O0', '-fno-omit-frame-pointer', '-o', EXE_PATH, F_PATH],
-          stdout=PIPE, stderr=PIPE)
+# -gdwarf-2: the OPT DWARF reader in the patched Valgrind is only proven on v2.
+p = Popen([CC, DIALECT, '-ggdb', '-gdwarf-2', '-O0', '-fno-omit-frame-pointer', '-o', EXE_PATH, F_PATH],
+          stdout=PIPE, stderr=PIPE, universal_newlines=True)
 (gcc_stdout, gcc_stderr) = p.communicate()
 gcc_retcode = p.returncode
 
 if gcc_retcode == 0:
-    print >> sys.stderr, '=== gcc stderr ==='
-    print >> sys.stderr, gcc_stderr
-    print >> sys.stderr, '==='
+    print('=== gcc stderr ===', file=sys.stderr)
+    print(gcc_stderr, file=sys.stderr)
+    print('===', file=sys.stderr)
 
     # run it with Valgrind
-    VALGRIND_EXE = os.path.join(DN, 'valgrind-3.11.0/inst/bin/valgrind')
+    # 24.04 image: <DN>/valgrind; 14.04 image: <DN>/valgrind-3.11.0
+    VALGRIND_EXE = os.path.join(DN, 'valgrind/inst/bin/valgrind')
+    if not os.path.exists(VALGRIND_EXE):
+        VALGRIND_EXE = os.path.join(DN, 'valgrind-3.11.0/inst/bin/valgrind')
     # tricky! --source-filename takes a basename only, not a full pathname:
     valgrind_p = Popen(['stdbuf', '-o0', # VERY IMPORTANT to disable stdout buffering so that stdout is traced properly
                         VALGRIND_EXE,
@@ -72,7 +80,8 @@ if gcc_retcode == 0:
                         '--source-filename=' + FN,
                         '--trace-filename=' + VGTRACE_PATH,
                         EXE_PATH],
-                       stdout=PIPE, stderr=PIPE, stdin=PIPE)
+                       stdout=PIPE, stderr=PIPE, stdin=PIPE,
+                       universal_newlines=True)
 
     valgrind_p.stdin.write(USER_INPUT)
     valgrind_p.stdin.close()
@@ -103,10 +112,10 @@ if gcc_retcode == 0:
     (valgrind_stdout, valgrind_stderr) = valgrind_p.communicate()
     valgrind_retcode = valgrind_p.returncode
 
-    print >> sys.stderr, '=== Valgrind stdout ==='
-    print >> sys.stderr, valgrind_stdout
-    print >> sys.stderr, '=== Valgrind stderr ==='
-    print >> sys.stderr, valgrind_stderr
+    print('=== Valgrind stdout ===', file=sys.stderr)
+    print(valgrind_stdout, file=sys.stderr)
+    print('=== Valgrind stderr ===', file=sys.stderr)
+    print(valgrind_stderr, file=sys.stderr)
 
     error_lines = []
     in_error_msg = False
@@ -115,7 +124,7 @@ if gcc_retcode == 0:
             m = VALGRIND_MSG_RE.match(line)
             if m:
                 msg = m.group(1).rstrip()
-                #print >> sys.stderr, msg
+                #print(msg, file=sys.stderr)
                 if 'Process terminating' in msg:
                     in_error_msg = True
 
@@ -126,7 +135,7 @@ if gcc_retcode == 0:
                 if in_error_msg:
                     error_lines.append(msg)
 
-        #print >> sys.stderr, error_lines
+        #print(error_lines, file=sys.stderr)
         if error_lines:
             end_of_trace_error_msg = '\n'.join(error_lines)
 
@@ -136,7 +145,7 @@ if gcc_retcode == 0:
     # TODO: integrate call into THIS SCRIPT since it's simply Python
     # code; no need to call it as an external script
     POSTPROCESS_EXE = os.path.join(DN, 'vg_to_opt_trace.py')
-    args = ['python', POSTPROCESS_EXE]
+    args = [sys.executable, POSTPROCESS_EXE]
     if prettydump:
         args.append('--prettydump')
     else:
@@ -147,18 +156,19 @@ if gcc_retcode == 0:
         args.append('--trace-truncated')
     args.append(F_PATH)
 
-    postprocess_p = Popen(args, stdout=PIPE, stderr=PIPE)
+    postprocess_p = Popen(args, stdout=PIPE, stderr=PIPE,
+                          universal_newlines=True)
     (postprocess_stdout, postprocess_stderr) = postprocess_p.communicate()
     postprocess_retcode = postprocess_p.returncode
-    print >> sys.stderr, '=== postprocess stderr ==='
-    print >> sys.stderr, postprocess_stderr
-    print >> sys.stderr, '==='
+    print('=== postprocess stderr ===', file=sys.stderr)
+    print(postprocess_stderr, file=sys.stderr)
+    print('===', file=sys.stderr)
 
-    print postprocess_stdout
+    print(postprocess_stdout)
 else:
-    print >> sys.stderr, '=== gcc stderr ==='
-    print >> sys.stderr, gcc_stderr
-    print >> sys.stderr, '==='
+    print('=== gcc stderr ===', file=sys.stderr)
+    print(gcc_stderr, file=sys.stderr)
+    print('===', file=sys.stderr)
     # compiler error. parse and report gracefully!
 
     exception_msg = 'unknown compiler error'
@@ -169,7 +179,7 @@ else:
     # number of the error.
     for line in gcc_stderr.splitlines():
         # can be 'fatal error:' or 'error:' or probably other stuff too.
-        m = re.search(FN + ':(\d+):(\d+):.+?(error:.*$)', line)
+        m = re.search(FN + r':(\d+):(\d+):.+?(error:.*$)', line)
         if m:
             lineno = int(m.group(1))
             column = int(m.group(2))
@@ -194,5 +204,5 @@ else:
            'trace': [{'event': 'uncaught_exception',
                     'exception_msg': exception_msg,
                     'line': lineno}]}
-    print json.dumps(ret)
+    print(json.dumps(ret))
 
