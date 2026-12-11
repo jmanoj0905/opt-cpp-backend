@@ -5,7 +5,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from step_limits import apply_step_limits, fingerprint
+from step_limits import apply_step_limits, drop_entry_duplicates, fingerprint
 
 
 def pt(line, locals_=None, glob=None, heap=None, stdout="", event="step_line"):
@@ -197,6 +197,46 @@ def test_fingerprint_differs_on_line_and_matches_on_state():
     assert fingerprint(pt(1, {"i": 0})) == fingerprint(pt(1, {"i": 0}, stdout="z"))
     assert fingerprint(pt(1, {"i": 0})) != fingerprint(pt(2, {"i": 0}))
     assert fingerprint(pt(1, {"i": 0})) != fingerprint(pt(1, {"i": 1}))
+
+
+# --- drop_entry_duplicates: GCC 13's extra step before each call ------------
+# GCC 13 emits a second line-table entry for a function's opening line, which
+# valgrind reports as a step_line on the CALLEE's first line while the stack
+# still shows only the caller, immediately followed by the real `call` event.
+
+def fpt(line, frame, event="step_line", locals_=None):
+    p = pt(line, locals_, event=event)
+    p["stack_to_render"][0]["frame_id"] = frame
+    return p
+
+
+def lines_events(points):
+    return [(p["line"], p["event"]) for p in points]
+
+
+def test_entry_duplicate_dropped():
+    pts = [fpt(6, "main"), fpt(1, "main"), fpt(1, "fib1", "call"),
+           fpt(2, "fib1")]
+    assert lines_events(drop_entry_duplicates(pts)) == [
+        (6, "step_line"), (1, "call"), (2, "step_line")]
+
+
+def test_loop_on_same_line_kept():
+    pts = [fpt(5, "main", locals_={"i": 0}), fpt(5, "main", locals_={"i": 1})]
+    assert len(drop_entry_duplicates(pts)) == 2
+
+
+def test_recursive_call_same_line_kept():
+    # a one-line function calling itself: the caller really is on line 3
+    pts = [fpt(3, "f1"), fpt(3, "f2", "call")]
+    assert lines_events(drop_entry_duplicates(pts)) == [
+        (3, "step_line"), (3, "call")]
+
+
+def test_caller_already_on_callee_line_kept():
+    # the caller sat on line 1 before the call (one-liner main): not spurious
+    pts = [fpt(1, "main"), fpt(1, "main"), fpt(1, "g1", "call")]
+    assert len(drop_entry_duplicates(pts)) == 3
 
 
 if __name__ == "__main__":

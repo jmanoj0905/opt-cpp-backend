@@ -40,7 +40,7 @@ import pprint
 import re
 import sys
 from optparse import OptionParser
-from step_limits import apply_step_limits, VGTRACE_BYTE_BUDGET, SPIN_RUN, fingerprint
+from step_limits import apply_step_limits, drop_entry_duplicates, VGTRACE_BYTE_BUDGET, SPIN_RUN, fingerprint
 
 pp = pprint.PrettyPrinter(indent=2)
 
@@ -651,6 +651,8 @@ void *x = foo(); // <-- there is an extraneous step here AFTER foo returns but
     # cpp-tutor: intelligent step cap. Detect true infinite loops (exact state
     # repetition) vs. programs merely too long (raw cap hit), and trim/label
     # accordingly. Replaces the old fixed 150-step truncation.
+    # before the spin detector, so it sees the deduplicated trace
+    final_execution_points = drop_entry_duplicates(final_execution_points)
     final_execution_points = apply_step_limits(
         final_execution_points, max_steps_exceeded, spin_at_cap=spin_at_cap)
 

@@ -188,3 +188,36 @@ def apply_step_limits(points, max_steps_exceeded, spin_at_cap=False,
         points[-1]["event"] = "instruction_limit_reached"
         points[-1]["exception_msg"] = _TOO_LONG_MSG
     return points
+
+
+def _top_frame_id(point):
+    stack = point.get('stack_to_render') or []
+    return stack[-1].get('frame_id') if stack else None
+
+
+def drop_entry_duplicates(points):
+    """Drop GCC 13's spurious pre-call step.
+
+    GCC >= 10 emits a second line-table entry for each function's opening
+    line. Valgrind reports it as a step_line on the CALLEE's first line while
+    the stack still shows only the caller, immediately before the real `call`
+    event -- one extra, misleading step per call (fib(4): 71 -> 79 steps).
+
+    A step_line is dropped when the next point is a `call` on the same line
+    into a different frame, AND the caller's previous kept step (same frame)
+    was on a different line. The last condition keeps a genuine one-line
+    caller (`int main(){ return g(); }` with g on that line too)."""
+    out = []
+    for i, p in enumerate(points):
+        nxt = points[i + 1] if i + 1 < len(points) else None
+        if (p.get('event') == 'step_line'
+                and nxt is not None
+                and nxt.get('event') == 'call'
+                and nxt.get('line') == p.get('line')
+                and _top_frame_id(nxt) != _top_frame_id(p)
+                and out
+                and _top_frame_id(out[-1]) == _top_frame_id(p)
+                and out[-1].get('line') != p.get('line')):
+            continue
+        out.append(p)
+    return out
