@@ -69,8 +69,15 @@ max_steps_exceeded = False
 #
 # Parse with a hook that remembers the first value of every duplicated key so
 # process_json_obj can prefer it for locals. Regular lookups keep last-wins
-# semantics, so struct decoding (which legitimately repeats "<anon_field>" for
-# multiple base classes) is untouched.
+# semantics.
+#
+# Anonymous members are the exception: a struct with several base classes
+# (libstdc++ 13's _Hash_node derives from _Hash_node_base AND
+# _Hash_node_value) repeats "<anon_field>" once per base, and last-wins would
+# silently drop every base but the last -- and the node's payload with it.
+# Repeats of an anonymous key are kept as "<anon_field>#2", "#3", ...; the
+# frontend finds members by depth-first name search, so the base's own name
+# never matters.
 class _DupAwareDict(dict):
     first_dups = {}
 
@@ -79,6 +86,12 @@ def _dup_aware_pairs(pairs):
     d = _DupAwareDict()
     firsts = {}
     for k, v in pairs:
+        if k.startswith('<anon') and k in d:
+            n = 2
+            while '%s#%d' % (k, n) in d:
+                n += 1
+            d['%s#%d' % (k, n)] = v
+            continue
         if k in d and k not in firsts:
             firsts[k] = d[k]
         d[k] = v
